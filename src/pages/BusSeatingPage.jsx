@@ -11,6 +11,8 @@ const FETCH_CREDENTIALS = {
   credentials: 'include',
 };
 
+const USER_EMAIL_STORAGE_KEY = 'bus-seating-user-email';
+
 function normalizeBusId(value) {
   const raw = String(value || '').trim();
   if (!raw) return DEFAULT_BUS_ID;
@@ -50,6 +52,60 @@ function getBusIdFromUrl() {
   const params = new URLSearchParams(window.location.search || '');
   const busFromQuery = params.get('bus') || params.get('busId') || params.get('bus_id');
   return normalizeBusId(busFromQuery || DEFAULT_BUS_ID);
+}
+
+function normalizeEmail(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+function getEmailFromUrl() {
+  if (typeof window === 'undefined') return '';
+
+  const params = new URLSearchParams(window.location.search || '');
+  return normalizeEmail(
+    params.get('email') ||
+    params.get('userEmail') ||
+    params.get('user_email') ||
+    params.get('staffEmail') ||
+    ''
+  );
+}
+
+function getStoredUserEmail() {
+  if (typeof window === 'undefined') return '';
+
+  try {
+    return normalizeEmail(window.localStorage.getItem(USER_EMAIL_STORAGE_KEY) || '');
+  } catch (error) {
+    return '';
+  }
+}
+
+function persistUserEmail(email) {
+  if (typeof window === 'undefined') return;
+
+  const normalized = normalizeEmail(email);
+
+  try {
+    if (normalized) {
+      window.localStorage.setItem(USER_EMAIL_STORAGE_KEY, normalized);
+      return;
+    }
+
+    window.localStorage.removeItem(USER_EMAIL_STORAGE_KEY);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function getInitialUserEmail() {
+  const emailFromUrl = getEmailFromUrl();
+  if (emailFromUrl) {
+    persistUserEmail(emailFromUrl);
+    return emailFromUrl;
+  }
+
+  return getStoredUserEmail();
 }
 
 function getBusTitle(busId) {
@@ -344,8 +400,13 @@ function getRowsFromError(error) {
   return error.payload.rows;
 }
 
-async function fetchMyAccess() {
-  const url = `${WEB_APP_URL}?action=getMyAccess`;
+async function fetchMyAccess(email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) {
+    throw new Error('사용자 이메일이 필요합니다.');
+  }
+
+  const url = `${WEB_APP_URL}?action=getMyAccess&email=${encodeURIComponent(normalizedEmail)}`;
   const response = await fetch(url, FETCH_CREDENTIALS);
   const data = await response.json();
 
@@ -354,7 +415,7 @@ async function fetchMyAccess() {
   }
 
   return {
-    email: String(data.email || '').trim().toLowerCase(),
+    email: normalizeEmail(data.email || normalizedEmail),
     bus: normalizeBusId(data.bus || REQUESTED_BUS_ID),
     role: String(data.role || '').trim().toLowerCase(),
     active: String(data.active || '').trim().toUpperCase(),
@@ -362,8 +423,9 @@ async function fetchMyAccess() {
   };
 }
 
-async function fetchSeatsFromSheet(busId) {
-  const url = `${WEB_APP_URL}?action=getSeats&bus=${encodeURIComponent(busId)}`;
+async function fetchSeatsFromSheet(busId, email) {
+  const normalizedEmail = normalizeEmail(email);
+  const url = `${WEB_APP_URL}?action=getSeats&bus=${encodeURIComponent(busId)}&email=${encodeURIComponent(normalizedEmail)}`;
   const response = await fetch(url, FETCH_CREDENTIALS);
   const data = await response.json();
 
@@ -374,8 +436,9 @@ async function fetchSeatsFromSheet(busId) {
   return mergeSheetRowsToSeats(data.rows || []);
 }
 
-async function fetchPanelDataFromSheet(busId) {
-  const url = `${WEB_APP_URL}?action=getPanelData&bus=${encodeURIComponent(busId)}`;
+async function fetchPanelDataFromSheet(busId, email) {
+  const normalizedEmail = normalizeEmail(email);
+  const url = `${WEB_APP_URL}?action=getPanelData&bus=${encodeURIComponent(busId)}&email=${encodeURIComponent(normalizedEmail)}`;
   const response = await fetch(url, FETCH_CREDENTIALS);
   const data = await response.json();
 
@@ -386,7 +449,7 @@ async function fetchPanelDataFromSheet(busId) {
   return data.row || null;
 }
 
-async function saveBoardingToSheet(busId, seatNo, type, nextValue) {
+async function saveBoardingToSheet(busId, email, seatNo, type, nextValue) {
   const response = await fetch(WEB_APP_URL, {
     ...FETCH_CREDENTIALS,
     method: 'POST',
@@ -396,6 +459,7 @@ async function saveBoardingToSheet(busId, seatNo, type, nextValue) {
     body: JSON.stringify({
       action: 'toggleBoarding',
       bus: busId,
+      email: normalizeEmail(email),
       seat: seatNo,
       type,
       value: nextValue,
@@ -411,7 +475,7 @@ async function saveBoardingToSheet(busId, seatNo, type, nextValue) {
   return data;
 }
 
-async function savePanelDataToSheet(busId, memo) {
+async function savePanelDataToSheet(busId, email, memo) {
   const response = await fetch(WEB_APP_URL, {
     ...FETCH_CREDENTIALS,
     method: 'POST',
@@ -421,6 +485,7 @@ async function savePanelDataToSheet(busId, memo) {
     body: JSON.stringify({
       action: 'savePanelData',
       bus: busId,
+      email: normalizeEmail(email),
       memo,
     }),
   });
@@ -434,7 +499,7 @@ async function savePanelDataToSheet(busId, memo) {
   return data;
 }
 
-async function moveSeatInSheet(busId, fromSeatNo, toSeatNo) {
+async function moveSeatInSheet(busId, email, fromSeatNo, toSeatNo) {
   const response = await fetch(WEB_APP_URL, {
     ...FETCH_CREDENTIALS,
     method: 'POST',
@@ -444,6 +509,7 @@ async function moveSeatInSheet(busId, fromSeatNo, toSeatNo) {
     body: JSON.stringify({
       action: 'moveSeat',
       bus: busId,
+      email: normalizeEmail(email),
       fromSeat: fromSeatNo,
       toSeat: toSeatNo,
     }),
@@ -458,7 +524,7 @@ async function moveSeatInSheet(busId, fromSeatNo, toSeatNo) {
   return data;
 }
 
-async function tempMoveSeatInSheet(busId, fromSeatNo, toSeatNo) {
+async function tempMoveSeatInSheet(busId, email, fromSeatNo, toSeatNo) {
   const response = await fetch(WEB_APP_URL, {
     ...FETCH_CREDENTIALS,
     method: 'POST',
@@ -468,6 +534,7 @@ async function tempMoveSeatInSheet(busId, fromSeatNo, toSeatNo) {
     body: JSON.stringify({
       action: 'tempMoveSeat',
       bus: busId,
+      email: normalizeEmail(email),
       fromSeat: fromSeatNo,
       toSeat: toSeatNo,
     }),
@@ -482,7 +549,7 @@ async function tempMoveSeatInSheet(busId, fromSeatNo, toSeatNo) {
   return data;
 }
 
-async function saveExitStateToSheet({ busId, memo, seats, extra }) {
+async function saveExitStateToSheet({ busId, email, memo, seats, extra }) {
   const response = await fetch(WEB_APP_URL, {
     ...FETCH_CREDENTIALS,
     method: 'POST',
@@ -492,6 +559,7 @@ async function saveExitStateToSheet({ busId, memo, seats, extra }) {
     body: JSON.stringify({
       action: 'saveExitState',
       bus: busId,
+      email: normalizeEmail(email),
       memo,
       seats,
       extra,
@@ -507,7 +575,7 @@ async function saveExitStateToSheet({ busId, memo, seats, extra }) {
   return data;
 }
 
-async function saveStudentMemoToSheet(busId, seat) {
+async function saveStudentMemoToSheet(busId, email, seat) {
   const response = await fetch(WEB_APP_URL, {
     ...FETCH_CREDENTIALS,
     method: 'POST',
@@ -517,6 +585,7 @@ async function saveStudentMemoToSheet(busId, seat) {
     body: JSON.stringify({
       action: 'saveStudentMemo',
       bus: busId,
+      email: normalizeEmail(email),
       seat: seat.seatNo,
       studentId: seat.studentId || '',
       name: seat.studentName || '',
@@ -536,7 +605,7 @@ async function saveStudentMemoToSheet(busId, seat) {
   return data;
 }
 
-async function saveSeatInfoToSheet(busId, seat) {
+async function saveSeatInfoToSheet(busId, email, seat) {
   const response = await fetch(WEB_APP_URL, {
     ...FETCH_CREDENTIALS,
     method: 'POST',
@@ -546,6 +615,7 @@ async function saveSeatInfoToSheet(busId, seat) {
     body: JSON.stringify({
       action: 'saveSeatInfo',
       bus: busId,
+      email: normalizeEmail(email),
       seat: seat.seatNo,
       studentId: seat.studentId || '',
       name: seat.studentName || '',
@@ -571,6 +641,8 @@ function BusSeatingPage() {
   const [accessInfo, setAccessInfo] = useState(null);
   const [accessLoading, setAccessLoading] = useState(true);
   const [accessError, setAccessError] = useState('');
+  const [userEmail, setUserEmail] = useState(getInitialUserEmail);
+  const [emailInput, setEmailInput] = useState(getInitialUserEmail);
   const [seats, setSeats] = useState(createAllSeats());
   const [selectedSeatNo, setSelectedSeatNo] = useState(null);
   const [moveSourceSeatNo, setMoveSourceSeatNo] = useState(null);
@@ -648,6 +720,7 @@ function BusSeatingPage() {
   }, [accessInfo]);
 
   const busTitle = useMemo(() => getBusTitle(activeBusId), [activeBusId]);
+  const normalizedUserEmail = useMemo(() => normalizeEmail(userEmail), [userEmail]);
   const seatsCacheKey = useMemo(() => `bus-seating-cache-v2-seats-${activeBusId}`, [activeBusId]);
   const panelCacheKey = useMemo(() => `bus-seating-cache-v2-panel-${activeBusId}`, [activeBusId]);
   const isBusLockedByAccess = Boolean(
@@ -859,7 +932,7 @@ function BusSeatingPage() {
       while (boardingDesiredRef.current.has(boardingKey)) {
         const desiredValue = boardingDesiredRef.current.get(boardingKey);
         boardingDesiredRef.current.delete(boardingKey);
-        await saveBoardingToSheet(activeBusId, seatNo, type, desiredValue);
+        await saveBoardingToSheet(activeBusId, normalizedUserEmail, seatNo, type, desiredValue);
       }
     } catch (error) {
       console.error(error);
@@ -887,8 +960,8 @@ function BusSeatingPage() {
         try {
           const data =
             task.moveType === 'temp'
-              ? await tempMoveSeatInSheet(activeBusId, task.fromSeatNo, task.toSeatNo)
-              : await moveSeatInSheet(activeBusId, task.fromSeatNo, task.toSeatNo);
+              ? await tempMoveSeatInSheet(activeBusId, normalizedUserEmail, task.fromSeatNo, task.toSeatNo)
+              : await moveSeatInSheet(activeBusId, normalizedUserEmail, task.fromSeatNo, task.toSeatNo);
 
           moveQueueRef.current.shift();
 
@@ -1056,7 +1129,7 @@ function BusSeatingPage() {
         return;
       }
 
-      const nextSeats = await fetchSeatsFromSheet(activeBusId);
+      const nextSeats = await fetchSeatsFromSheet(activeBusId, normalizedUserEmail);
 
       setSeats((prevSeats) => {
         const mergedSeats = nextSeats.map((nextSeat) => {
@@ -1102,7 +1175,7 @@ function BusSeatingPage() {
 
   const loadPanelData = async (silent = false) => {
     try {
-      const row = await fetchPanelDataFromSheet(activeBusId);
+      const row = await fetchPanelDataFromSheet(activeBusId, normalizedUserEmail);
 
       setPanelData((prev) => ({
         ...prev,
@@ -1124,17 +1197,29 @@ function BusSeatingPage() {
     let cancelled = false;
 
     const initializeAccessAndData = async () => {
+      const resolvedEmail = normalizeEmail(userEmail);
+
+      if (!resolvedEmail) {
+        setAccessInfo(null);
+        setAccessError('');
+        setAccessLoading(false);
+        return;
+      }
+
       try {
         setAccessLoading(true);
         setAccessError('');
 
-        const access = await fetchMyAccess();
+        const access = await fetchMyAccess(resolvedEmail);
         if (cancelled) return;
 
+        persistUserEmail(resolvedEmail);
+        setEmailInput(resolvedEmail);
         setAccessInfo(access);
       } catch (error) {
         console.error(error);
         if (cancelled) return;
+        setAccessInfo(null);
         setAccessError(error.message || '사용자 권한 정보를 확인하지 못했습니다.');
       } finally {
         if (!cancelled) {
@@ -1148,10 +1233,10 @@ function BusSeatingPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [userEmail]);
 
   useEffect(() => {
-    if (accessLoading || accessError || !accessInfo) {
+    if (!normalizedUserEmail || accessLoading || accessError || !accessInfo) {
       return undefined;
     }
 
@@ -1187,6 +1272,7 @@ function BusSeatingPage() {
 
     return () => clearInterval(timer);
   }, [
+    normalizedUserEmail,
     accessLoading,
     accessError,
     accessInfo,
@@ -1262,7 +1348,7 @@ function BusSeatingPage() {
     try {
       setSavingMemo(true);
       setMoveMessage('가운데 메모 저장중입니다...');
-      await savePanelDataToSheet(activeBusId, panelData.memo);
+      await savePanelDataToSheet(activeBusId, normalizedUserEmail, panelData.memo);
       await loadPanelData(true);
       setMoveMessage('가운데 메모가 저장되었습니다.');
     } catch (error) {
@@ -1458,7 +1544,7 @@ function BusSeatingPage() {
       setSavingStudentMemo(true);
       setMoveMessage('학생 메모 저장중입니다...');
 
-      await saveStudentMemoToSheet(activeBusId, {
+      await saveStudentMemoToSheet(activeBusId, normalizedUserEmail, {
         ...studentMemoModal,
       });
 
@@ -1492,7 +1578,7 @@ function BusSeatingPage() {
       setSavingStudentInfo(true);
       setMoveMessage('학생정보 저장중입니다...');
 
-      const data = await saveSeatInfoToSheet(activeBusId, {
+      const data = await saveSeatInfoToSheet(activeBusId, normalizedUserEmail, {
         ...studentEditModal,
       });
 
@@ -1691,6 +1777,7 @@ function BusSeatingPage() {
 
       await saveExitStateToSheet({
         busId: activeBusId,
+        email: normalizedUserEmail,
         memo: panelData.memo || '',
         seats: seats,
         extra: {
@@ -1789,6 +1876,29 @@ function BusSeatingPage() {
         {label}
       </div>
     );
+  };
+
+  const handleEmailAccessSave = async () => {
+    const normalized = normalizeEmail(emailInput);
+
+    if (!normalized) {
+      alert('StaffAccess 시트에 등록된 이메일을 입력해주세요.');
+      return;
+    }
+
+    persistUserEmail(normalized);
+    setUserEmail(normalized);
+    setAccessError('');
+    setMoveMessage('사용자 권한을 다시 확인합니다...');
+  };
+
+  const handleEmailAccessReset = () => {
+    persistUserEmail('');
+    setUserEmail('');
+    setEmailInput('');
+    setAccessInfo(null);
+    setAccessError('');
+    setMoveMessage('사용자 이메일을 다시 입력해주세요.');
   };
 
   const isSeatMovable = (seat) =>
@@ -1893,6 +2003,24 @@ function BusSeatingPage() {
         >
           나가기
         </button>
+
+        {normalizedUserEmail && (
+          <button
+            type="button"
+            data-interactive="true"
+            onClick={handleEmailAccessReset}
+            disabled={isBusy || isInitialLoading}
+            style={{
+              padding: '8px 12px',
+              borderRadius: '8px',
+              border: '1px solid #bbb',
+              background: isBusy || isInitialLoading ? '#f3f3f3' : '#fff',
+              cursor: isBusy || isInitialLoading ? 'default' : 'pointer',
+            }}
+          >
+            이메일 변경
+          </button>
+        )}
 
         {moveSourceSeatNo && (
           <div style={{ fontSize: '14px' }}>
@@ -2068,6 +2196,98 @@ function BusSeatingPage() {
                   : savingStudentMemo
                     ? '학생 메모 저장 중입니다. 잠시만 기다려주세요.'
                     : '학생정보 저장 중입니다. 잠시만 기다려주세요.'}
+            </div>
+          </div>
+        )}
+
+        {!accessLoading && !normalizedUserEmail && (
+          <div
+            data-interactive="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(0,0,0,0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+              zIndex: 59,
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                maxWidth: '420px',
+                background: '#fff',
+                borderRadius: '14px',
+                padding: '18px',
+                boxSizing: 'border-box',
+                boxShadow: '0 10px 28px rgba(0,0,0,0.18)',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '18px',
+                  fontWeight: 700,
+                  marginBottom: '10px',
+                }}
+              >
+                사용자 이메일 확인
+              </div>
+
+              <div
+                style={{
+                  fontSize: '14px',
+                  lineHeight: 1.6,
+                  marginBottom: '12px',
+                  color: '#374151',
+                }}
+              >
+                StaffAccess 시트에 등록된 학교 이메일을 입력하세요.
+                입력한 이메일은 이 브라우저에 저장되어 다음부터 자동으로 사용됩니다.
+              </div>
+
+              <input
+                data-interactive="true"
+                type="email"
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="예: heungsang.lee@seoulforeign.org"
+                style={{
+                  width: '100%',
+                  height: '52px',
+                  fontSize: '16px',
+                  padding: '0 14px',
+                  borderRadius: '10px',
+                  border: '1px solid #bbb',
+                  boxSizing: 'border-box',
+                  marginBottom: '14px',
+                }}
+              />
+
+              <div
+                style={{
+                  display: 'grid',
+                  gap: '10px',
+                }}
+              >
+                <button
+                  type="button"
+                  data-interactive="true"
+                  onClick={handleEmailAccessSave}
+                  style={{
+                    padding: '14px',
+                    borderRadius: '10px',
+                    border: '1px solid #bbb',
+                    background: '#fff',
+                    fontWeight: 600,
+                    fontSize: '16px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  이메일 저장 후 시작
+                </button>
+              </div>
             </div>
           </div>
         )}
