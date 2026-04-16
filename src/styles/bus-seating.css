@@ -1,0 +1,245 @@
+.bus-page {
+  padding: 12px;
+  background: #f3f3f3;
+  min-height: 100vh;
+  box-sizing: border-box;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.chart-width {
+  width: 680px;
+}
+
+.bus-header {
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.bus-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #111;
+}
+
+.move-info-bar {
+  background: #fff9db;
+  border: 1px solid #e9d26c;
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #333;
+  box-sizing: border-box;
+}
+
+.bus-canvas-viewport {
+  height: calc(100vh - 110px);
+  overflow: hidden;
+  border: 1px solid #bfbfbf;
+  background: #dcdcdc;
+  border-radius: 12px;
+  position: relative;
+  touch-action: none;
+  box-sizing: border-box;
+}
+
+.bus-canvas-transform {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.bus-canvas {
+  position: relative;
+  background: #e6e6e6;
+  border: 1px solid #cfcfcf;
+}
+
+.seat-box {
+  border: 1px solid #8a8a8a;
+  box-sizing: border-box;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.seat-box.move-mode {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.seat-box.move-source {
+  outline: 3px solid #2155ff;
+  z-index: 3;
+}
+
+.seat-box.move-target {
+  outline: 2px dashed #555;
+}
+
+.seat-no {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  color: #111;
+  margin-bottom: 2px;
+}
+
+.seat-name {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  padding: 2px 4px;
+  min-height: 26px;
+  border-radius: 4px;
+  color: #111;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.seat-name-text {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  word-break: break-word;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  text-align: center;
+}
+
+.seat-grade-text {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+  margin-top: 1px;
+  color: #222;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seat-status {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.seat-badge {
+  min-width: 24px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: white;
+  background: #9e9e9e;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.seat-badge.am.active {
+  background: #18b45b;
+}
+
+.seat-badge.pm.active {
+  background: #3f7cf0;
+}
+
+.center-panel {
+  background: #f7f7f7;
+  border: 1px solid #8e8e8e;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.panel-title {
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.center-panel textarea {
+  width: 100%;
+  height: 86px !important;
+  resize: none;
+  border: 1px solid #b9b9b9;
+  padding: 4px;
+  box-sizing: border-box;
+  font-size: 11px;
+  margin-bottom: 6px;
+}
+
+.center-panel div {
+  font-size: 11px;
+}
+
+.center-panel input {
+  width: 100%;
+  height: 20px;
+  border: 1px solid #b9b9b9;
+  box-sizing: border-box;
+  padding: 2px 4px;
+  font-size: 11px;
+  margin-top: 2px;
+  margin-bottom: 4px;
+}
+
+.driver-label {
+  position: absolute;
+  font-size: 22px;
+  font-weight: 800;
+  color: #111;
+}
+
+.selected-seat-badge {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  background: white;
+  border: 1px solid #999;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+@media (max-width: 768px) {
+  .chart-width {
+    width: 100%;
+  }
+
+  .bus-page {
+    padding: 8px;
+  }
+
+  .bus-title {
+    font-size: 20px;
+  }
+
+  .move-info-bar {
+    font-size: 12px;
+    padding: 7px 8px;
+  }
+
+  .bus-canvas-viewport {
+    height: calc(100vh - 100px);
+  }
+
+  .selected-seat-badge {
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+}

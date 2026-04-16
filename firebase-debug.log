@@ -1,0 +1,55 @@
+[debug] [2026-04-10T03:07:49.282Z] ----------------------------------------------------------------------
+[debug] [2026-04-10T03:07:49.285Z] Command:       C:\Program Files\nodejs\node.exe C:\Users\heungsang.lee\AppData\Roaming\npm\node_modules\firebase-tools\lib\bin\firebase.js init
+[debug] [2026-04-10T03:07:49.285Z] CLI Version:   15.14.0
+[debug] [2026-04-10T03:07:49.285Z] Platform:      win32
+[debug] [2026-04-10T03:07:49.285Z] Node Version:  v24.14.1
+[debug] [2026-04-10T03:07:49.285Z] Time:          Fri Apr 10 2026 12:07:49 GMT+0900 (한국 표준시)
+[debug] [2026-04-10T03:07:49.285Z] ----------------------------------------------------------------------
+[debug] 
+[info] 
+     ######## #### ########  ######## ########     ###     ######  ########
+     ##        ##  ##     ## ##       ##     ##  ##   ##  ##       ##
+     ######    ##  ########  ######   ########  #########  ######  ######
+     ##        ##  ##    ##  ##       ##     ## ##     ##       ## ##
+     ##       #### ##     ## ######## ########  ##     ##  ######  ########
+
+You're about to initialize a Firebase project in this directory:
+
+  C:\Users\heungsang.lee\Desktop\bus-app
+
+[info] 
+=== Project Setup
+[info] 
+[info] First, let's associate this project directory with a Firebase project.
+[info] You can create multiple project aliases by running firebase use --add, 
+[info] 
+[info] i  If you want to create a project in a Google Cloud organization or folder, please use "firebase projects:create" instead, and return to this command when you've created the project. 
+[debug] [2026-04-10T03:08:10.998Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2026-04-10T03:08:10.998Z] > authorizing via signed-in user (0804hseagle@gmail.com)
+[debug] [2026-04-10T03:08:54.297Z] Checked if tokens are valid: true, expires at: 1775793681187
+[debug] [2026-04-10T03:08:54.297Z] Checked if tokens are valid: true, expires at: 1775793681187
+[debug] [2026-04-10T03:08:54.298Z] >>> [apiv2][query] POST https://firebase.googleapis.com/v1/projects:checkProjectId [none]
+[debug] [2026-04-10T03:08:54.298Z] >>> [apiv2][body] POST https://firebase.googleapis.com/v1/projects:checkProjectId {"proposedId":"bus-seating-app-01"}
+[debug] [2026-04-10T03:08:54.779Z] <<< [apiv2][status] POST https://firebase.googleapis.com/v1/projects:checkProjectId 200
+[debug] [2026-04-10T03:08:54.779Z] <<< [apiv2][body] POST https://firebase.googleapis.com/v1/projects:checkProjectId {"projectIdStatus":"PROJECT_ID_AVAILABLE","suggestedProjectId":"bus-seating-app-01"}
+[debug] [2026-04-10T03:09:25.250Z] Checked if tokens are valid: true, expires at: 1775793681187
+[debug] [2026-04-10T03:09:25.250Z] Checked if tokens are valid: true, expires at: 1775793681187
+[debug] [2026-04-10T03:09:25.250Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects [none]
+[debug] [2026-04-10T03:09:25.250Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects {"projectId":"bus-seating-app-01","name":"bus-seating-app-01"}
+[debug] [2026-04-10T03:09:26.425Z] <<< [apiv2][status] POST https://cloudresourcemanager.googleapis.com/v1/projects 200
+[debug] [2026-04-10T03:09:26.425Z] <<< [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects {"name":"operations/create_project.global.5458655119283069886"}
+[debug] [2026-04-10T03:09:26.426Z] Checked if tokens are valid: true, expires at: 1775793681187
+[debug] [2026-04-10T03:09:26.426Z] Checked if tokens are valid: true, expires at: 1775793681187
+[debug] [2026-04-10T03:09:26.426Z] >>> [apiv2][query] GET https://cloudresourcemanager.googleapis.com/v1/operations/create_project.global.5458655119283069886 [none]
+[debug] [2026-04-10T03:09:27.082Z] <<< [apiv2][status] GET https://cloudresourcemanager.googleapis.com/v1/operations/create_project.global.5458655119283069886 200
+[debug] [2026-04-10T03:09:27.082Z] <<< [apiv2][body] GET https://cloudresourcemanager.googleapis.com/v1/operations/create_project.global.5458655119283069886 {"name":"operations/create_project.global.5458655119283069886","metadata":{"@type":"type.googleapis.com/google.cloudresourcemanager.v1.ProjectCreationStatus","ready":true},"done":true,"error":{"code":9,"message":"Callers must accept Terms of Service","details":[{"@type":"type.googleapis.com/google.rpc.PreconditionFailure","violations":[{"type":"TOS","subject":"cloud","description":"Callers must accept Terms of Service"}]}]}}
+[debug] [2026-04-10T03:09:27.226Z] FirebaseError: Callers must accept Terms of Service
+    at OperationPoller.poll (C:\Users\heungsang.lee\AppData\Roaming\npm\node_modules\firebase-tools\lib\operation-poller.js:25:19)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async createCloudProject (C:\Users\heungsang.lee\AppData\Roaming\npm\node_modules\firebase-tools\lib\management\projects.js:237:29)
+    at async createFirebaseProjectAndLog (C:\Users\heungsang.lee\AppData\Roaming\npm\node_modules\firebase-tools\lib\management\projects.js:102:9)
+    at async Object.doSetup (C:\Users\heungsang.lee\AppData\Roaming\npm\node_modules\firebase-tools\lib\init\features\project.js:64:24)
+    at async init (C:\Users\heungsang.lee\AppData\Roaming\npm\node_modules\firebase-tools\lib\init\index.js:98:13)
+    at async Command.initAction [as actionFn] (C:\Users\heungsang.lee\AppData\Roaming\npm\node_modules\firebase-tools\lib\commands\init.js:232:5)
+[error] 
+[error] Error: Failed to create project. See firebase-debug.log for more info.
