@@ -228,16 +228,16 @@ const COLOR_HEX_TO_NAME = {
 };
 
 function normalizeSeatColor(color) {
-  if (color == null) return '';
+  if (!color) return '#d9d9d9';
 
   const raw = String(color).trim();
-  if (!raw) return '';
+  if (!raw) return '#d9d9d9';
 
   if (raw.startsWith('#')) {
     return raw;
   }
 
-  return COLOR_NAME_TO_HEX[raw] || '';
+  return COLOR_NAME_TO_HEX[raw] || '#d9d9d9';
 }
 
 function normalizeSeatColorName(color) {
@@ -262,8 +262,8 @@ function createSeatObject(seatNo, isExtraSeat = false) {
     grade: '',
     stopCode: '',
     stopName: '',
-    stopColor: '',
-    color: '',
+    stopColor: '#d9d9d9',
+    color: '#d9d9d9',
     amBoarded: false,
     pmBoarded: false,
     note: '',
@@ -814,7 +814,7 @@ function BusSeatingPage() {
     savingStudentMemo ||
     savingStudentInfo;
 
-  const isInitialLoading = accessLoading || Boolean(accessError) || (loading && !initialSeatsLoadedRef.current);
+  const isInitialLoading = accessLoading || (loading && !initialSeatsLoadedRef.current);
 
   const hasPendingBoardingWork = () => Boolean(boardingSaveRef.current);
 
@@ -1342,8 +1342,15 @@ function BusSeatingPage() {
       } catch (error) {
         console.error(error);
         if (cancelled) return;
+
+        const nextMessage = error.message || '사용자 권한 정보를 확인하지 못했습니다.';
+
+        persistUserEmail('');
         setAccessInfo(null);
-        setAccessError(error.message || '사용자 권한 정보를 확인하지 못했습니다.');
+        setAccessError(nextMessage);
+        setMoveMessage(nextMessage);
+        setLoading(false);
+        initialSeatsLoadedRef.current = false;
       } finally {
         if (!cancelled) {
           setAccessLoading(false);
@@ -1642,6 +1649,11 @@ function BusSeatingPage() {
 
       const currentValue = type === 'AM' ? currentSeat.amBoarded : currentSeat.pmBoarded;
       const nextValue = !currentValue;
+
+      if (currentSeat.isExtraSeat) {
+        updateBoardingLocally(seat.seatNo, type, nextValue);
+        return;
+      }
 
       updateBoardingLocally(seat.seatNo, type, nextValue);
       processBoardingSave(seat.seatNo, type, nextValue, currentValue);
@@ -2095,6 +2107,11 @@ function BusSeatingPage() {
     }
   };
 
+  const shouldShowEmailPrompt =
+    !shouldShowBusSelector &&
+    !accessLoading &&
+    (!normalizedUserEmail || Boolean(accessError));
+
   const isSeatMovable = (seat) =>
     Boolean(seat && (seat.studentName || seat.grade || seat.studentId));
 
@@ -2526,7 +2543,7 @@ function BusSeatingPage() {
           </div>
         )}
 
-        {!shouldShowBusSelector && !accessLoading && !normalizedUserEmail && (
+        {shouldShowEmailPrompt && (
           <div
             data-interactive="true"
             style={{
@@ -2567,10 +2584,12 @@ function BusSeatingPage() {
                   lineHeight: 1.6,
                   marginBottom: '12px',
                   color: '#374151',
+                  whiteSpace: 'pre-line',
                 }}
               >
-                StaffAccess 시트에 등록된 학교 이메일을 입력하세요.
-                입력한 이메일은 이 브라우저에 저장되어 다음부터 자동으로 사용됩니다.
+                {accessError
+                  ? `등록되지 않았거나 잘못 입력된 이메일입니다. 이메일을 바로 수정해서 다시 시도하세요.\n${accessError}`
+                  : 'StaffAccess 시트에 등록된 학교 이메일을 입력하세요. 입력한 이메일은 이 브라우저에 저장되어 다음부터 자동으로 사용됩니다.'}
               </div>
 
               <input
