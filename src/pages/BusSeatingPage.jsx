@@ -54,6 +54,14 @@ function getBusIdFromUrl() {
   return normalizeBusId(busFromQuery || DEFAULT_BUS_ID);
 }
 
+function getRequestedBusIdFromUrl() {
+  if (typeof window === 'undefined') return '';
+
+  const params = new URLSearchParams(window.location.search || '');
+  const busFromQuery = params.get('bus') || params.get('busId') || params.get('bus_id');
+  return busFromQuery ? normalizeBusId(busFromQuery) : '';
+}
+
 function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
 }
@@ -122,13 +130,22 @@ function getBusTitle(busId) {
 
   const alphaBus = normalized.match(/^BUS_([A-Z])$/);
   if (alphaBus) {
-    return `${alphaBus[1]}- Bus Seating Chart`;
+    return `${alphaBus[1]} Bus Seating Chart`;
   }
 
   return `${normalized} Seating Chart`;
 }
 
 const REQUESTED_BUS_ID = getBusIdFromUrl();
+const REQUESTED_BUS_ID_FROM_URL = getRequestedBusIdFromUrl();
+const BUS_SELECTOR_OPTIONS = Array.from({ length: 24 }, (_, idx) => {
+  const letter = String.fromCharCode(65 + idx);
+  return {
+    busId: `BUS_${letter}`,
+    label: `${letter} Bus`,
+    shortLabel: letter,
+  };
+});
 const REGULAR_SEAT_COUNT = 45;
 const CANVAS_WIDTH = 680;
 const CANVAS_HEIGHT = 1080;
@@ -211,16 +228,16 @@ const COLOR_HEX_TO_NAME = {
 };
 
 function normalizeSeatColor(color) {
-  if (!color) return '#d9d9d9';
+  if (color == null) return '';
 
   const raw = String(color).trim();
-  if (!raw) return '#d9d9d9';
+  if (!raw) return '';
 
   if (raw.startsWith('#')) {
     return raw;
   }
 
-  return COLOR_NAME_TO_HEX[raw] || '#d9d9d9';
+  return COLOR_NAME_TO_HEX[raw] || '';
 }
 
 function normalizeSeatColorName(color) {
@@ -245,12 +262,15 @@ function createSeatObject(seatNo, isExtraSeat = false) {
     grade: '',
     stopCode: '',
     stopName: '',
-    stopColor: '#d9d9d9',
-    color: '#d9d9d9',
+    stopColor: '',
+    color: '',
     amBoarded: false,
     pmBoarded: false,
     note: '',
     status: '',
+    saveStatus: 'idle',
+    saveStatusLabel: '',
+    lastFailedType: '',
   };
 }
 
@@ -375,6 +395,18 @@ function summarizeSeats(seatList) {
     pmSummary: String(regularSeatsOnly.filter((seat) => seat.pmBoarded).length),
   };
 }
+
+function copySeatUiState(nextSeat, prevSeat) {
+  if (!prevSeat) return nextSeat;
+
+  return {
+    ...nextSeat,
+    saveStatus: prevSeat.saveStatus || 'idle',
+    saveStatusLabel: prevSeat.saveStatusLabel || '',
+    lastFailedType: prevSeat.lastFailedType || '',
+  };
+}
+
 
 function applySeatRowsToState(rows, setSeats, setPanelData) {
   const mergedSeats = mergeSheetRowsToSeats(rows || []);
@@ -643,6 +675,7 @@ function BusSeatingPage() {
   const [accessError, setAccessError] = useState('');
   const [userEmail, setUserEmail] = useState(getInitialUserEmail);
   const [emailInput, setEmailInput] = useState(getInitialUserEmail);
+  const [selectedBusId, setSelectedBusId] = useState(REQUESTED_BUS_ID_FROM_URL || '');
   const [seats, setSeats] = useState(createAllSeats());
   const [selectedSeatNo, setSelectedSeatNo] = useState(null);
   const [moveSourceSeatNo, setMoveSourceSeatNo] = useState(null);
@@ -658,6 +691,12 @@ function BusSeatingPage() {
   const [studentEditModal, setStudentEditModal] = useState(null);
   const [savingStudentMemo, setSavingStudentMemo] = useState(false);
   const [savingStudentInfo, setSavingStudentInfo] = useState(false);
+  const [boardingSaveStatus, setBoardingSaveStatus] = useState({
+    state: 'idle',
+    seatNo: null,
+    type: '',
+    text: '',
+  });
 
   const [moveSaveStatus, setMoveSaveStatus] = useState({
     state: 'idle',
@@ -697,8 +736,8 @@ function BusSeatingPage() {
   const rafRef = useRef(null);
   const pendingTransformRef = useRef(null);
   const moveStatusTimerRef = useRef(null);
-  const boardingSaveRef = useRef(new Set());
-  const boardingDesiredRef = useRef(new Map());
+  const boardingStatusTimerRef = useRef(null);
+  const boardingSaveRef = useRef(null);
   const moveRefreshTimerRef = useRef(null);
   const suppressAutoRefreshUntilRef = useRef(0);
   const moveRequestIdRef = useRef(0);
@@ -708,24 +747,34 @@ function BusSeatingPage() {
   const initialSeatsLoadedRef = useRef(false);
 
   const activeBusId = useMemo(() => {
+    const requestedBusId = normalizeBusId(selectedBusId || REQUESTED_BUS_ID);
+
     if (!accessInfo) {
-      return REQUESTED_BUS_ID;
+      return requestedBusId;
     }
 
     if (accessInfo.allBuses || accessInfo.role === 'admin') {
-      return REQUESTED_BUS_ID;
+      return requestedBusId;
     }
 
-    return normalizeBusId(accessInfo.bus || REQUESTED_BUS_ID);
-  }, [accessInfo]);
+    return normalizeBusId(accessInfo.bus || requestedBusId);
+  }, [accessInfo, selectedBusId]);
 
   const busTitle = useMemo(() => getBusTitle(activeBusId), [activeBusId]);
   const normalizedUserEmail = useMemo(() => normalizeEmail(userEmail), [userEmail]);
   const seatsCacheKey = useMemo(() => `bus-seating-cache-v2-seats-${activeBusId}`, [activeBusId]);
   const panelCacheKey = useMemo(() => `bus-seating-cache-v2-panel-${activeBusId}`, [activeBusId]);
   const isBusLockedByAccess = Boolean(
-    accessInfo && !accessInfo.allBuses && accessInfo.role !== 'admin' && activeBusId !== REQUESTED_BUS_ID
+    accessInfo &&
+      selectedBusId &&
+      !accessInfo.allBuses &&
+      accessInfo.role !== 'admin' &&
+      activeBusId !== normalizeBusId(selectedBusId)
   );
+  const shouldShowBusSelector = !selectedBusId;
+  const selectorDescription = accessInfo && (accessInfo.allBuses || accessInfo.role === 'admin')
+    ? 'ADMIN 권한은 모든 버스를 열어볼 수 있습니다.'
+    : '테스트할 버스를 먼저 선택하세요. 잘못 선택했으면 언제든 다시 선택할 수 있습니다.';
 
   const fullSeatLayout = useMemo(() => buildFullSeatLayout(seatLayout), []);
 
@@ -756,7 +805,10 @@ function BusSeatingPage() {
     Boolean(studentMemoModal) ||
     Boolean(studentEditModal);
 
+  const isBoardingSaving = boardingSaveStatus.state === 'saving';
+
   const isBusy =
+    isBoardingSaving ||
     savingMemo ||
     isExiting ||
     savingStudentMemo ||
@@ -764,8 +816,7 @@ function BusSeatingPage() {
 
   const isInitialLoading = accessLoading || Boolean(accessError) || (loading && !initialSeatsLoadedRef.current);
 
-  const hasPendingBoardingWork = () =>
-    boardingSaveRef.current.size > 0 || boardingDesiredRef.current.size > 0;
+  const hasPendingBoardingWork = () => Boolean(boardingSaveRef.current);
 
   const hasPendingMoveWork = () =>
     moveSavingRef.current ||
@@ -831,6 +882,50 @@ function BusSeatingPage() {
       console.error(error);
     }
   }, [panelData.memo, panelData.amSummary, panelData.pmSummary, panelCacheKey]);
+
+  const getSeatDisplayText = (seatNo) => {
+    const currentSeat = getSeatByNo(seatNo);
+    return currentSeat ? getSeatLabel(currentSeat) : `${seatNo}번`;
+  };
+
+  const setSeatSaveState = (seatNo, saveStatus, saveStatusLabel = '', lastFailedType = '') => {
+    const targetSeatNo = Number(seatNo);
+
+    setSeats((prevSeats) =>
+      prevSeats.map((seat) =>
+        Number(seat.seatNo) === targetSeatNo
+          ? {
+              ...seat,
+              saveStatus,
+              saveStatusLabel,
+              lastFailedType,
+            }
+          : seat
+      )
+    );
+  };
+
+  const clearBoardingStatusLater = (seatNo, delay = 1500) => {
+    if (boardingStatusTimerRef.current) {
+      clearTimeout(boardingStatusTimerRef.current);
+    }
+
+    boardingStatusTimerRef.current = setTimeout(() => {
+      setBoardingSaveStatus((prev) => {
+        if (prev.state === 'success' && Number(prev.seatNo) === Number(seatNo)) {
+          return {
+            state: 'idle',
+            seatNo: null,
+            type: '',
+            text: '',
+          };
+        }
+        return prev;
+      });
+
+      setSeatSaveState(seatNo, 'idle', '', '');
+    }, delay);
+  };
 
   const setMoveStatusAndMessage = (nextStatus) => {
     setMoveSaveStatus(nextStatus);
@@ -919,31 +1014,64 @@ function BusSeatingPage() {
     });
   };
 
-  const processBoardingSave = async (seatNo, type) => {
-    const boardingKey = `${seatNo}-${type}`;
+  const processBoardingSave = async (seatNo, type, nextValue, previousValue) => {
+    const seatLabel = getSeatDisplayText(seatNo);
+    const saveText = `${seatLabel} 좌석 ${type} 저장중입니다...`;
 
-    if (boardingSaveRef.current.has(boardingKey)) {
-      return;
+    boardingSaveRef.current = {
+      seatNo: Number(seatNo),
+      type,
+    };
+
+    if (boardingStatusTimerRef.current) {
+      clearTimeout(boardingStatusTimerRef.current);
     }
 
-    boardingSaveRef.current.add(boardingKey);
+    setSeatSaveState(seatNo, 'saving', saveText, '');
+    setBoardingSaveStatus({
+      state: 'saving',
+      seatNo: Number(seatNo),
+      type,
+      text: saveText,
+    });
+    setMoveMessage(saveText);
 
     try {
-      while (boardingDesiredRef.current.has(boardingKey)) {
-        const desiredValue = boardingDesiredRef.current.get(boardingKey);
-        boardingDesiredRef.current.delete(boardingKey);
-        await saveBoardingToSheet(activeBusId, normalizedUserEmail, seatNo, type, desiredValue);
-      }
+      await saveBoardingToSheet(activeBusId, normalizedUserEmail, seatNo, type, nextValue);
+
+      const successText = `${seatLabel} 좌석 ${type} 저장 완료`;
+      setSeatSaveState(seatNo, 'success', successText, '');
+      setBoardingSaveStatus({
+        state: 'success',
+        seatNo: Number(seatNo),
+        type,
+        text: successText,
+      });
+      setMoveMessage(successText);
+      clearBoardingStatusLater(seatNo);
+      return true;
     } catch (error) {
       console.error(error);
-      setMoveMessage(`${type} 저장 중 오류가 발생했습니다. 다시 동기화합니다.`);
-      scheduleMoveReconcile();
-    } finally {
-      boardingSaveRef.current.delete(boardingKey);
 
-      if (!hasPendingSyncWork()) {
-        scheduleMoveReconcile();
-      }
+      updateBoardingLocally(seatNo, type, previousValue);
+
+      const failureText = `${seatLabel} 좌석 ${type} 저장 실패`;
+      setSeatSaveState(seatNo, 'error', failureText, type);
+      setBoardingSaveStatus({
+        state: 'error',
+        seatNo: Number(seatNo),
+        type,
+        text: failureText,
+      });
+      setMoveMessage(
+        error?.message
+          ? `${failureText}: ${error.message}`
+          : `${failureText}. 다시 시도해주세요.`
+      );
+      scheduleMoveReconcile();
+      return false;
+    } finally {
+      boardingSaveRef.current = null;
     }
   };
 
@@ -1011,12 +1139,6 @@ function BusSeatingPage() {
   const flushPendingChanges = async () => {
     if (moveQueueRef.current.length > 0) {
       await processMoveQueue();
-    }
-
-    const pendingBoardingKeys = Array.from(boardingDesiredRef.current.keys());
-    for (const key of pendingBoardingKeys) {
-      const [seatNo, type] = key.split('-');
-      await processBoardingSave(Number(seatNo), type);
     }
 
     while (hasPendingSyncWork()) {
@@ -1133,19 +1255,20 @@ function BusSeatingPage() {
 
       setSeats((prevSeats) => {
         const mergedSeats = nextSeats.map((nextSeat) => {
-          const keyAM = `${nextSeat.seatNo}-AM`;
-          const keyPM = `${nextSeat.seatNo}-PM`;
+          const prevSeat = prevSeats.find(
+            (seat) => Number(seat.seatNo) === Number(nextSeat.seatNo)
+          );
+          const activeBoardingSave = boardingSaveRef.current;
 
           if (
-            boardingSaveRef.current.has(keyAM) ||
-            boardingSaveRef.current.has(keyPM) ||
-            boardingDesiredRef.current.has(keyAM) ||
-            boardingDesiredRef.current.has(keyPM)
+            activeBoardingSave &&
+            Number(activeBoardingSave.seatNo) === Number(nextSeat.seatNo)
           ) {
-            const prevSeat = prevSeats.find(
-              (seat) => Number(seat.seatNo) === Number(nextSeat.seatNo)
-            );
             return prevSeat || nextSeat;
+          }
+
+          if (prevSeat && prevSeat.saveStatus && prevSeat.saveStatus !== 'idle') {
+            return copySeatUiState(nextSeat, prevSeat);
           }
 
           return nextSeat;
@@ -1233,10 +1356,10 @@ function BusSeatingPage() {
     return () => {
       cancelled = true;
     };
-  }, [userEmail]);
+  }, [userEmail, selectedBusId]);
 
   useEffect(() => {
-    if (!normalizedUserEmail || accessLoading || accessError || !accessInfo) {
+    if (!selectedBusId || !normalizedUserEmail || accessLoading || accessError || !accessInfo) {
       return undefined;
     }
 
@@ -1272,6 +1395,7 @@ function BusSeatingPage() {
 
     return () => clearInterval(timer);
   }, [
+    selectedBusId,
     normalizedUserEmail,
     accessLoading,
     accessError,
@@ -1312,6 +1436,9 @@ function BusSeatingPage() {
       if (moveStatusTimerRef.current) {
         clearTimeout(moveStatusTimerRef.current);
       }
+      if (boardingStatusTimerRef.current) {
+        clearTimeout(boardingStatusTimerRef.current);
+      }
       if (moveRefreshTimerRef.current) {
         clearTimeout(moveRefreshTimerRef.current);
       }
@@ -1320,7 +1447,7 @@ function BusSeatingPage() {
 
   useEffect(() => {
     const handleBeforeUnload = (e) => {
-      if (savingMemo || isExiting || savingStudentMemo || savingStudentInfo) {
+      if (isBoardingSaving || savingMemo || isExiting || savingStudentMemo || savingStudentInfo) {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -1335,7 +1462,7 @@ function BusSeatingPage() {
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [savingMemo, isExiting, savingStudentMemo, savingStudentInfo]);
+  }, [isBoardingSaving, savingMemo, isExiting, savingStudentMemo, savingStudentInfo]);
 
   const handlePanelChange = (key, value) => {
     setPanelData((prev) => ({
@@ -1493,6 +1620,11 @@ function BusSeatingPage() {
     setSelectedSeatNo(seat.seatNo);
 
     if (isBusy || isInitialLoading) {
+      if (isBoardingSaving && boardingSaveStatus.seatNo) {
+        setMoveMessage(
+          `${getSeatDisplayText(boardingSaveStatus.seatNo)} 좌석 ${boardingSaveStatus.type} 저장이 끝난 뒤 다음 클릭이 가능합니다.`
+        );
+      }
       return;
     }
 
@@ -1508,18 +1640,11 @@ function BusSeatingPage() {
         return;
       }
 
-      const boardingKey = `${seat.seatNo}-${type}`;
       const currentValue = type === 'AM' ? currentSeat.amBoarded : currentSeat.pmBoarded;
       const nextValue = !currentValue;
 
-      if (currentSeat.isExtraSeat) {
-        updateBoardingLocally(seat.seatNo, type, nextValue);
-        return;
-      }
-
       updateBoardingLocally(seat.seatNo, type, nextValue);
-      boardingDesiredRef.current.set(boardingKey, nextValue);
-      processBoardingSave(seat.seatNo, type);
+      processBoardingSave(seat.seatNo, type, nextValue, currentValue);
 
       return;
     }
@@ -1627,7 +1752,13 @@ function BusSeatingPage() {
 
   const handleNameClick = (seat) => {
     if (isBusy || isInitialLoading) {
-      setMoveMessage('저장 또는 초기 로딩 중에는 새 작업을 시작할 수 없습니다.');
+      if (isBoardingSaving && boardingSaveStatus.seatNo) {
+        setMoveMessage(
+          `${getSeatDisplayText(boardingSaveStatus.seatNo)} 좌석 ${boardingSaveStatus.type} 저장이 끝난 뒤 새 작업을 시작할 수 있습니다.`
+        );
+      } else {
+        setMoveMessage('저장 또는 초기 로딩 중에는 새 작업을 시작할 수 없습니다.');
+      }
       return;
     }
 
@@ -1810,6 +1941,7 @@ function BusSeatingPage() {
   const renderSaveStatusChip = () => {
     if (
       moveSaveStatus.state === 'idle' &&
+      boardingSaveStatus.state === 'idle' &&
       !savingMemo &&
       !isInitialLoading &&
       !isExiting &&
@@ -1827,6 +1959,18 @@ function BusSeatingPage() {
       label = '로딩중';
       background = '#f3f4f6';
       color = '#374151';
+    } else if (boardingSaveStatus.state === 'saving') {
+      label = '탑승 저장중';
+      background = '#eef2ff';
+      color = '#1d4ed8';
+    } else if (boardingSaveStatus.state === 'success') {
+      label = '탑승 저장완료';
+      background = '#ecfdf5';
+      color = '#15803d';
+    } else if (boardingSaveStatus.state === 'error') {
+      label = '탑승 저장실패';
+      background = '#fef2f2';
+      color = '#b91c1c';
     } else if (isExiting) {
       label = '나가기 저장중';
       background = '#eef2ff';
@@ -1901,6 +2045,56 @@ function BusSeatingPage() {
     setMoveMessage('사용자 이메일을 다시 입력해주세요.');
   };
 
+  const handleBusSelect = (busId) => {
+    const normalizedBusId = normalizeBusId(busId);
+    setSelectedBusId(normalizedBusId);
+    setAccessInfo(null);
+    setAccessError('');
+
+    if (normalizeEmail(userEmail)) {
+      setMoveMessage(`${getBusTitle(normalizedBusId)} 선택됨. 저장된 이메일로 권한을 다시 확인합니다...`);
+    } else {
+      setMoveMessage(`${getBusTitle(normalizedBusId)} 선택됨. 이메일 확인 후 시작하세요.`);
+    }
+
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('bus', normalizedBusId);
+      window.history.replaceState({}, '', url.toString());
+    }
+  };
+
+  const handleBackToBusSelector = () => {
+    if (isBusy) return;
+
+    clearLongPressTimer();
+    setSelectedBusId('');
+    setAccessInfo(null);
+    setAccessError('');
+    setMoveMessage('버스를 다시 선택하세요.');
+    setMoveSourceSeatNo(null);
+    setMoveModal(null);
+    setLongPressTargetSeatNo(null);
+    setSelectedSeatNo(null);
+    setStudentActionModal(null);
+    setStudentMemoModal(null);
+    setStudentEditModal(null);
+    setSeats(createAllSeats());
+    setPanelData({
+      layout: CENTER_PANEL_LAYOUT,
+      memo: '',
+      amSummary: '0',
+      pmSummary: '0',
+    });
+    initialSeatsLoadedRef.current = false;
+
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('bus');
+      window.history.replaceState({}, '', url.toString());
+    }
+  };
+
   const isSeatMovable = (seat) =>
     Boolean(seat && (seat.studentName || seat.grade || seat.studentId));
 
@@ -1908,7 +2102,7 @@ function BusSeatingPage() {
     <div className="bus-page">
       <div className="bus-header chart-width">
         <div>
-          <h1 className="bus-title">{busTitle}</h1>
+          <h1 className="bus-title">{shouldShowBusSelector ? 'Bus Selection' : busTitle}</h1>
           {accessInfo && (
             <div style={{ fontSize: '13px', color: '#4b5563', marginTop: '4px' }}>
               로그인: {accessInfo.email} / 권한: {accessInfo.role}
@@ -1926,18 +2120,20 @@ function BusSeatingPage() {
 
       {isBusLockedByAccess && !accessError && (
         <div className="move-info-bar chart-width" style={{ background: '#eff6ff', color: '#1d4ed8' }}>
-          현재 계정은 {REQUESTED_BUS_ID} 권한이 없어 자동으로 {activeBusId} 화면으로 연결했습니다.
+          현재 계정은 {selectedBusId} 권한이 없어 자동으로 {activeBusId} 화면으로 연결했습니다.
         </div>
       )}
 
       <div className="move-info-bar chart-width">
-        {accessLoading
-          ? '사용자 권한을 확인하는 중입니다...'
-          : accessError
-            ? accessError
-            : isInitialLoading
-              ? '구글시트 좌석 데이터를 불러오는 중입니다...'
-              : moveMessage || '학생 이름을 누르면 학생 작업 팝업이 열립니다.'}
+        {shouldShowBusSelector
+          ? '테스트할 버스를 먼저 선택하세요.'
+          : accessLoading
+            ? '사용자 권한을 확인하는 중입니다...'
+            : accessError
+              ? accessError
+              : isInitialLoading
+                ? '구글시트 좌석 데이터를 불러오는 중입니다...'
+                : moveMessage || '학생 이름을 누르면 학생 작업 팝업이 열립니다.'}
       </div>
 
       <div
@@ -1954,13 +2150,13 @@ function BusSeatingPage() {
           type="button"
           data-interactive="true"
           onClick={resetView}
-          disabled={isBusy || isInitialLoading}
+          disabled={shouldShowBusSelector || isBusy || isInitialLoading}
           style={{
             padding: '8px 12px',
             borderRadius: '8px',
             border: '1px solid #bbb',
-            background: isBusy || isInitialLoading ? '#f3f3f3' : '#fff',
-            cursor: isBusy || isInitialLoading ? 'default' : 'pointer',
+            background: shouldShowBusSelector || isBusy || isInitialLoading ? '#f3f3f3' : '#fff',
+            cursor: shouldShowBusSelector || isBusy || isInitialLoading ? 'default' : 'pointer',
           }}
         >
           화면 원위치
@@ -1992,13 +2188,13 @@ function BusSeatingPage() {
           type="button"
           data-interactive="true"
           onClick={handleExit}
-          disabled={isBusy || isInitialLoading}
+          disabled={shouldShowBusSelector || isBusy || isInitialLoading}
           style={{
             padding: '8px 12px',
             borderRadius: '8px',
             border: '1px solid #bbb',
-            background: isBusy || isInitialLoading ? '#f3f3f3' : '#fff',
-            cursor: isBusy || isInitialLoading ? 'default' : 'pointer',
+            background: shouldShowBusSelector || isBusy || isInitialLoading ? '#f3f3f3' : '#fff',
+            cursor: shouldShowBusSelector || isBusy || isInitialLoading ? 'default' : 'pointer',
           }}
         >
           나가기
@@ -2009,6 +2205,24 @@ function BusSeatingPage() {
             type="button"
             data-interactive="true"
             onClick={handleEmailAccessReset}
+            disabled={shouldShowBusSelector || isBusy || isInitialLoading}
+            style={{
+              padding: '8px 12px',
+              borderRadius: '8px',
+              border: '1px solid #bbb',
+              background: shouldShowBusSelector || isBusy || isInitialLoading ? '#f3f3f3' : '#fff',
+              cursor: shouldShowBusSelector || isBusy || isInitialLoading ? 'default' : 'pointer',
+            }}
+          >
+            이메일 변경
+          </button>
+        )}
+
+        {!shouldShowBusSelector && (
+          <button
+            type="button"
+            data-interactive="true"
+            onClick={handleBackToBusSelector}
             disabled={isBusy || isInitialLoading}
             style={{
               padding: '8px 12px',
@@ -2018,7 +2232,7 @@ function BusSeatingPage() {
               cursor: isBusy || isInitialLoading ? 'default' : 'pointer',
             }}
           >
-            이메일 변경
+            버스 다시 선택
           </button>
         )}
 
@@ -2032,7 +2246,9 @@ function BusSeatingPage() {
 
         {isBusy && (
           <div style={{ fontSize: '13px', color: '#444' }}>
-            저장 완료 전에는 화면을 닫거나 나가지 마세요.
+            {isBoardingSaving
+              ? `${getSeatDisplayText(boardingSaveStatus.seatNo)} 좌석 ${boardingSaveStatus.type} 저장이 끝날 때까지 다음 클릭은 잠시 막힙니다.`
+              : '저장 완료 전에는 화면을 닫거나 나가지 마세요.'}
           </div>
         )}
       </div>
@@ -2164,7 +2380,7 @@ function BusSeatingPage() {
           </div>
         )}
 
-        {(savingMemo || isExiting || savingStudentMemo || savingStudentInfo) && (
+        {(isBoardingSaving || savingMemo || isExiting || savingStudentMemo || savingStudentInfo) && (
           <div
             data-interactive="true"
             style={{
@@ -2191,16 +2407,126 @@ function BusSeatingPage() {
             >
               {isExiting
                 ? '나가기 전 현재 상태 저장 중입니다. 잠시만 기다려주세요.'
-                : savingMemo
-                  ? '가운데 메모 저장 중입니다. 잠시만 기다려주세요.'
-                  : savingStudentMemo
-                    ? '학생 메모 저장 중입니다. 잠시만 기다려주세요.'
-                    : '학생정보 저장 중입니다. 잠시만 기다려주세요.'}
+                : isBoardingSaving
+                  ? `${getSeatDisplayText(boardingSaveStatus.seatNo)} 좌석 ${boardingSaveStatus.type} 저장 중입니다. 저장 완료 후 다음 클릭이 가능합니다.`
+                  : savingMemo
+                    ? '가운데 메모 저장 중입니다. 잠시만 기다려주세요.'
+                    : savingStudentMemo
+                      ? '학생 메모 저장 중입니다. 잠시만 기다려주세요.'
+                      : '학생정보 저장 중입니다. 잠시만 기다려주세요.'}
             </div>
           </div>
         )}
 
-        {!accessLoading && !normalizedUserEmail && (
+        {shouldShowBusSelector && (
+          <div
+            data-interactive="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(0,0,0,0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+              zIndex: 58,
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                maxWidth: '920px',
+                maxHeight: 'calc(100vh - 40px)',
+                overflowY: 'auto',
+                background: '#fff',
+                borderRadius: '18px',
+                padding: '20px',
+                boxSizing: 'border-box',
+                boxShadow: '0 10px 28px rgba(0,0,0,0.18)',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '22px',
+                  fontWeight: 800,
+                  marginBottom: '8px',
+                }}
+              >
+                Bus Selection
+              </div>
+
+              <div
+                style={{
+                  fontSize: '14px',
+                  lineHeight: 1.6,
+                  marginBottom: '16px',
+                  color: '#374151',
+                }}
+              >
+                {selectorDescription}
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                  gap: '12px',
+                }}
+              >
+                {BUS_SELECTOR_OPTIONS.map((option) => (
+                  <button
+                    key={option.busId}
+                    type="button"
+                    data-interactive="true"
+                    onClick={() => handleBusSelect(option.busId)}
+                    style={{
+                      minHeight: '108px',
+                      borderRadius: '16px',
+                      border: '1px solid #d1d5db',
+                      background: '#ffffff',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '44px',
+                        height: '44px',
+                        borderRadius: '12px',
+                        background: '#eff6ff',
+                        color: '#1d4ed8',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '18px',
+                        fontWeight: 800,
+                      }}
+                    >
+                      {option.shortLabel}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '15px',
+                        fontWeight: 700,
+                        color: '#111827',
+                        textAlign: 'center',
+                      }}
+                    >
+                      {option.label}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!shouldShowBusSelector && !accessLoading && !normalizedUserEmail && (
           <div
             data-interactive="true"
             style={{
@@ -2286,6 +2612,22 @@ function BusSeatingPage() {
                   }}
                 >
                   이메일 저장 후 시작
+                </button>
+
+                <button
+                  type="button"
+                  data-interactive="true"
+                  onClick={handleBackToBusSelector}
+                  style={{
+                    padding: '14px',
+                    borderRadius: '10px',
+                    border: '1px solid #bbb',
+                    background: '#f7f7f7',
+                    fontSize: '16px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  버스 다시 선택
                 </button>
               </div>
             </div>

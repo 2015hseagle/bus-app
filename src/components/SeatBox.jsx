@@ -23,7 +23,7 @@ function SeatBox({
     LightOrange: '#FAD7A0',
     LightGray: '#E5E7E9',
     SoftRed: '#FFB3B3',
-    SoftBlue: '#B3E5FF',
+    SoftBlue: '#B5E3FF',
     SoftGreen: '#C8E6C9',
   };
 
@@ -33,6 +33,13 @@ function SeatBox({
     seat.color ||
     seat.stopColor ||
     '#d9d9d9';
+
+  const saveStatus = seat.saveStatus || 'idle';
+  const saveStatusLabel = seat.saveStatusLabel || '';
+
+  const isSaving = saveStatus === 'saving';
+  const isSuccess = saveStatus === 'success';
+  const isError = saveStatus === 'error';
 
   const seatStyle = {
     position: 'absolute',
@@ -45,6 +52,14 @@ function SeatBox({
     boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
+    border: isError ? '2px solid #dc2626' : isSuccess ? '2px solid #16a34a' : undefined,
+    boxShadow: isSaving
+      ? '0 0 0 2px rgba(37, 99, 235, 0.35)'
+      : isError
+        ? '0 0 0 2px rgba(220, 38, 38, 0.18)'
+        : isSuccess
+          ? '0 0 0 2px rgba(22, 163, 74, 0.18)'
+          : undefined,
   };
 
   const classNames = [
@@ -52,6 +67,9 @@ function SeatBox({
     isMoveSource ? 'move-source' : '',
     isMoveTarget ? 'move-target' : '',
     moveMode ? 'move-mode' : '',
+    isSaving ? 'seat-saving' : '',
+    isSuccess ? 'seat-success' : '',
+    isError ? 'seat-error' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -59,12 +77,43 @@ function SeatBox({
   const displayName = seat.studentName || '';
   const displayGrade = seat.grade || '';
 
+  const statusIcon = isSaving ? '⏳' : isSuccess ? '✔' : isError ? '❌' : '';
+  const statusTitle = saveStatusLabel || '';
+
   return (
     <div
       className={classNames}
       style={seatStyle}
       onClick={() => onSeatClick(seat)}
     >
+      {(isSaving || isSuccess || isError) && (
+        <div
+          data-interactive="true"
+          title={statusTitle}
+          style={{
+            position: 'absolute',
+            top: 2,
+            right: 2,
+            zIndex: 3,
+            minWidth: '18px',
+            height: '18px',
+            padding: '0 3px',
+            borderRadius: '999px',
+            background: isSaving ? '#dbeafe' : isSuccess ? '#dcfce7' : '#fee2e2',
+            color: isSaving ? '#1d4ed8' : isSuccess ? '#166534' : '#b91c1c',
+            fontSize: '11px',
+            fontWeight: 700,
+            lineHeight: '18px',
+            textAlign: 'center',
+            boxSizing: 'border-box',
+            border: '1px solid rgba(0,0,0,0.08)',
+            pointerEvents: 'none',
+          }}
+        >
+          {statusIcon}
+        </div>
+      )}
+
       <div
         style={{
           display: 'flex',
@@ -89,6 +138,7 @@ function SeatBox({
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
             textAlign: 'right',
+            paddingRight: isSaving || isSuccess || isError ? '18px' : 0,
           }}
           title={displayGrade}
         >
@@ -155,12 +205,25 @@ function SeatBox({
           type="button"
           className={`seat-badge am ${seat.amBoarded ? 'active' : ''}`}
           data-interactive="true"
+          disabled={isSaving}
           onPointerDown={(e) => {
             e.stopPropagation();
           }}
           onClick={(e) => {
             e.stopPropagation();
+            if (isSaving) return;
             onSeatClick({ ...seat, type: 'AM' });
+          }}
+          title={
+            isSaving
+              ? (saveStatusLabel || '저장 중입니다. 잠시만 기다려주세요.')
+              : (isError && seat.lastFailedType === 'AM'
+                  ? (saveStatusLabel || 'AM 저장 실패')
+                  : 'AM')
+          }
+          style={{
+            opacity: isSaving ? 0.6 : 1,
+            cursor: isSaving ? 'not-allowed' : 'pointer',
           }}
         >
           AM
@@ -170,12 +233,25 @@ function SeatBox({
           type="button"
           className={`seat-badge pm ${seat.pmBoarded ? 'active' : ''}`}
           data-interactive="true"
+          disabled={isSaving}
           onPointerDown={(e) => {
             e.stopPropagation();
           }}
           onClick={(e) => {
             e.stopPropagation();
+            if (isSaving) return;
             onSeatClick({ ...seat, type: 'PM' });
+          }}
+          title={
+            isSaving
+              ? (saveStatusLabel || '저장 중입니다. 잠시만 기다려주세요.')
+              : (isError && seat.lastFailedType === 'PM'
+                  ? (saveStatusLabel || 'PM 저장 실패')
+                  : 'PM')
+          }
+          style={{
+            opacity: isSaving ? 0.6 : 1,
+            cursor: isSaving ? 'not-allowed' : 'pointer',
           }}
         >
           PM
