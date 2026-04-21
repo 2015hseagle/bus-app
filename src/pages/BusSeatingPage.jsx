@@ -1650,11 +1650,6 @@ function BusSeatingPage() {
       const currentValue = type === 'AM' ? currentSeat.amBoarded : currentSeat.pmBoarded;
       const nextValue = !currentValue;
 
-      if (currentSeat.isExtraSeat) {
-        updateBoardingLocally(seat.seatNo, type, nextValue);
-        return;
-      }
-
       updateBoardingLocally(seat.seatNo, type, nextValue);
       processBoardingSave(seat.seatNo, type, nextValue, currentValue);
 
